@@ -1,0 +1,8 @@
+# robots.txt for Tayvisualss
+User-agent: *
+Allow: /
+Disallow: /admin.html
+Disallow: /404.html
+
+# Replace with your final domain, then uncomment (needs sitemap.xml to exist):
+# Sitemap: https://tayvisualss.co.zw/sitemap.xml

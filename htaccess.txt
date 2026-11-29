@@ -93,5 +93,5 @@ RewriteRule .* - [F,L]
 
 # ─── CUSTOM ERROR PAGES ───────────────────────────
 # Prevents server version info leaking in default error pages
-ErrorDocument 403 /index.html
-ErrorDocument 404 /index.html
+ErrorDocument 403 /404.html
+ErrorDocument 404 /404.html
