@@ -36,6 +36,7 @@
     initContactForm();
     initBookingForm();
     initProjectFilter();
+    initBTS();
     initStatCounter();
     initTicker();
     initVideoBackground();
@@ -1266,4 +1267,212 @@ async function initCalendar() {
   } catch (err) {
     console.error("Failed to initialize calendar:", err);
   }
+}
+
+/* ═══════════════════════════════════════════════════
+   BEHIND THE SCENES — script.js additions
+   1) Add   initBTS();   to your DOMContentLoaded list (e.g. after initProjectFilter();)
+   2) Paste the function below anywhere at the bottom of script.js
+   ═══════════════════════════════════════════════════ */
+
+/* ─── BEHIND THE SCENES (projects page) ─────────────── */
+function initBTS() {
+  const section = document.getElementById('bts');
+  if (!section) return;
+
+  const track   = section.querySelector('.bts-track');
+  const cards   = track ? Array.from(track.querySelectorAll('.bts-card')) : [];
+  if (!track || !cards.length) return;
+
+  const prevBtn = section.querySelector('.bts-arrow--prev');
+  const nextBtn = section.querySelector('.bts-arrow--next');
+  const curEl   = section.querySelector('#bts-current');
+  const totEl   = section.querySelector('#bts-total');
+  const barEl   = section.querySelector('.bts-progress span');
+  const pad     = n => String(n).padStart(2, '0');
+
+  section.classList.add('bts-armed');
+  cards.forEach((c, i) => c.style.setProperty('--i', Math.min(i, 7)));
+  if (totEl) totEl.textContent = pad(cards.length);
+
+  /* 1 · Entrance — cards fly in the first time the strip is seen */
+  if ('IntersectionObserver' in window) {
+    const io = new IntersectionObserver((entries) => {
+      if (entries.some(e => e.isIntersecting)) {
+        section.classList.add('bts-in');
+        io.disconnect();
+      }
+    }, { threshold: 0.2 });
+    io.observe(track);
+  } else {
+    section.classList.add('bts-in');
+  }
+
+  /* 2 · Scroll state — counter, progress bar, arrow enabled/disabled */
+  function update() {
+    const max = track.scrollWidth - track.clientWidth;
+    const x   = track.scrollLeft;
+    const pct = max > 0 ? x / max : 1;
+    if (barEl)   barEl.style.transform = 'scaleX(' + Math.max(0.06, pct) + ')';
+    if (prevBtn) prevBtn.disabled = x <= 2;
+    if (nextBtn) nextBtn.disabled = x >= max - 2;
+
+    const padL = parseFloat(getComputedStyle(track).paddingLeft) || 0;
+    let idx = 0, best = Infinity;
+    cards.forEach((c, i) => {
+      const d = Math.abs(c.offsetLeft - padL - x);
+      if (d < best) { best = d; idx = i; }
+    });
+    if (max > 0 && x >= max - 2) idx = cards.length - 1;
+    if (curEl) curEl.textContent = pad(idx + 1);
+  }
+  let ticking = false;
+  track.addEventListener('scroll', () => {
+    if (ticking) return;
+    ticking = true;
+    requestAnimationFrame(() => { update(); ticking = false; });
+  }, { passive: true });
+  window.addEventListener('resize', update);
+  update();
+
+  /* 3 · Arrow buttons */
+  function step(dir) {
+    const gap = parseFloat(getComputedStyle(track).columnGap) || 14;
+    track.scrollBy({ left: dir * (cards[0].getBoundingClientRect().width + gap), behavior: 'smooth' });
+  }
+  if (prevBtn) prevBtn.addEventListener('click', () => step(-1));
+  if (nextBtn) nextBtn.addEventListener('click', () => step(1));
+
+  /* 4 · Drag-to-scroll (mouse only — touch uses native swipe) */
+  let down = false, moved = false, startX = 0, startLeft = 0;
+  track.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'mouse' || e.button !== 0) return;
+    down = true; moved = false;
+    startX = e.clientX; startLeft = track.scrollLeft;
+  });
+  window.addEventListener('pointermove', (e) => {
+    if (!down) return;
+    const dx = e.clientX - startX;
+    if (!moved && Math.abs(dx) > 6) { moved = true; track.classList.add('is-dragging'); }
+    if (moved) track.scrollLeft = startLeft - dx;
+  });
+  const endDrag = () => {
+    if (!down) return;
+    down = false;
+    track.classList.remove('is-dragging');
+  };
+  window.addEventListener('pointerup', endDrag);
+  window.addEventListener('pointercancel', endDrag);
+  // swallow the click that ends a drag so it doesn't open the lightbox
+  track.addEventListener('click', (e) => {
+    if (moved) { e.preventDefault(); e.stopPropagation(); moved = false; }
+  }, true);
+
+  /* 5 · Lightbox */
+  const lb = document.getElementById('bts-lightbox');
+  if (!lb) return;
+
+  const items   = cards.filter(c => c.tagName === 'BUTTON');
+  const lbImg   = lb.querySelector('.bts-lb-img');
+  const lbWatch = lb.querySelector('#bts-lb-watch-btn'); 
+  const lbCount = lb.querySelector('.bts-lb-count');
+  const lbClose = lb.querySelector('.bts-lb-close');
+  const lbPrev  = lb.querySelector('.bts-lb-prev');
+  const lbNext  = lb.querySelector('.bts-lb-next');
+  let idx = 0, lastFocus = null, busy = false;
+
+  if (items.length < 2) { lbPrev.style.display = 'none'; lbNext.style.display = 'none'; }
+
+  function fill(i) {
+    const c     = items[i];
+    const thumb = c.querySelector('img');
+    
+    // 1. Check the image tag for a 'data-full' attribute first.
+    // 2. If it doesn't exist, use the normal 'src'.
+    lbImg.src   = thumb.dataset.full || thumb.getAttribute('src');
+    lbImg.alt   = thumb.alt;
+    
+    // Update the Watch button link
+    const videoLink = c.dataset.link;
+    if (videoLink && lbWatch) {
+      lbWatch.href = videoLink;
+      lbWatch.style.display = 'inline-flex';
+    } else {
+      lbWatch.style.display = 'none';
+    }
+
+    lbCount.textContent = pad(i + 1) + ' / ' + pad(items.length);
+  }
+
+  function centerCard(c) {
+    track.scrollTo({ left: c.offsetLeft - (track.clientWidth - c.offsetWidth) / 2, behavior: 'smooth' });
+  }
+
+  function open(i, trigger) {
+    idx = i;
+    fill(idx);
+    lastFocus = trigger || document.activeElement;
+    lb.classList.add('is-open');
+    lb.setAttribute('aria-hidden', 'false');
+    document.body.style.overflow = 'hidden';
+    lbClose.focus({ preventScroll: true });
+  }
+
+  function close() {
+    lb.classList.remove('is-open');
+    lb.setAttribute('aria-hidden', 'true');
+    document.body.style.overflow = '';
+    centerCard(items[idx]);
+    if (lastFocus) lastFocus.focus({ preventScroll: true });
+  }
+
+  function go(dir) {
+    if (items.length < 2 || busy) return;
+    busy = true;
+    const next = (idx + dir + items.length) % items.length;
+    lbImg.style.setProperty('--dx', (dir * -48) + 'px');
+    lbImg.classList.add('out');
+    setTimeout(() => {
+      idx = next;
+      fill(idx);
+      // jump to the opposite side with no transition, then glide in
+      lbImg.classList.add('noanim');
+      lbImg.style.setProperty('--dx', (dir * 48) + 'px');
+      void lbImg.offsetWidth;
+      lbImg.classList.remove('noanim');
+      const show = () => { lbImg.classList.remove('out'); busy = false; };
+      if (lbImg.complete) show();
+      else { lbImg.onload = show; lbImg.onerror = show; }
+    }, 240);
+  }
+
+  items.forEach((c, i) => c.addEventListener('click', () => open(i, c)));
+  lbClose.addEventListener('click', close);
+  lbPrev.addEventListener('click', () => go(-1));
+  lbNext.addEventListener('click', () => go(1));
+  lb.addEventListener('click', (e) => {
+    if (!e.target.closest('.bts-lb-img, .bts-lb-cap, .bts-lb-btn')) close();
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (!lb.classList.contains('is-open')) return;
+    if (e.key === 'Escape') close();
+    else if (e.key === 'ArrowLeft') go(-1);
+    else if (e.key === 'ArrowRight') go(1);
+    else if (e.key === 'Tab') {            // keep focus inside the dialog
+      const f = [lbClose, lbPrev, lbNext].filter(b => b.style.display !== 'none');
+      const first = f[0], last = f[f.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    }
+  });
+
+  // swipe inside the lightbox
+  let tx = 0, ty = 0;
+  lb.addEventListener('touchstart', (e) => { tx = e.touches[0].clientX; ty = e.touches[0].clientY; }, { passive: true });
+  lb.addEventListener('touchend', (e) => {
+    const dx = e.changedTouches[0].clientX - tx;
+    const dy = e.changedTouches[0].clientY - ty;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) go(dx < 0 ? 1 : -1);
+  }, { passive: true });
 }
