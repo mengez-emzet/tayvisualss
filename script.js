@@ -41,6 +41,7 @@
     initTicker();
     initVideoBackground();
     initCalendar();
+    initCookieConsent();
 
       // Close Modal Logic
       const waModal = document.getElementById('wa-modal');
@@ -1475,4 +1476,65 @@ function initBTS() {
     const dy = e.changedTouches[0].clientY - ty;
     if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) go(dx < 0 ? 1 : -1);
   }, { passive: true });
+}
+
+/* ─── COOKIE CONSENT + GOOGLE ANALYTICS ─────────────── */
+function initCookieConsent() {
+  const GA_ID = 'G-XXXXXXXXXX';          // ← your Measurement ID
+  const KEY   = 'tv_cookie_consent';
+
+  let saved = null;
+  try { saved = localStorage.getItem(KEY); } catch (e) {}
+
+  function loadGA() {
+    if (window.__gaLoaded || GA_ID.indexOf('XXXX') !== -1) return;
+    window.__gaLoaded = true;
+    window['ga-disable-' + GA_ID] = false;
+    const s = document.createElement('script');
+    s.async = true;
+    s.src = 'https://www.googletagmanager.com/gtag/js?id=' + GA_ID;
+    document.head.appendChild(s);
+    window.dataLayer = window.dataLayer || [];
+    window.gtag = function () { dataLayer.push(arguments); };
+    gtag('js', new Date());
+    gtag('config', GA_ID, { anonymize_ip: true });
+  }
+
+  if (saved === 'accepted') loadGA();
+
+  const banner = document.createElement('div');
+  banner.className = 'cookie-banner';
+  banner.setAttribute('role', 'dialog');
+  banner.setAttribute('aria-label', 'Cookie consent');
+  banner.innerHTML =
+    '<div class="cookie-head"><span class="cookie-icon" aria-hidden="true">' +
+      '<svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9 4 4 0 0 1-4-4 4 4 0 0 1-5-5z"/>' +
+      '<circle cx="9" cy="11" r="1"/><circle cx="14" cy="15" r="1"/><circle cx="8.5" cy="15.5" r=".6"/></svg></span>' +
+      '<span class="cookie-title">Cookies</span></div>' +
+    '<p class="cookie-text">We use cookies to understand how visitors use our site and to improve it. ' +
+      'No ads, no selling your data. <a href="privacy.html">Privacy Policy</a></p>' +
+    '<div class="cookie-actions">' +
+      '<button type="button" class="cookie-btn cookie-btn--accept">Accept</button>' +
+      '<button type="button" class="cookie-btn cookie-btn--decline">Decline</button></div>';
+  document.body.appendChild(banner);
+
+  function show() { requestAnimationFrame(() => banner.classList.add('is-visible')); }
+  function hide() { banner.classList.remove('is-visible'); }
+  function choose(value) {
+    try { localStorage.setItem(KEY, value); } catch (e) {}
+    if (value === 'accepted') loadGA();
+    else window['ga-disable-' + GA_ID] = true;
+    hide();
+  }
+
+  banner.querySelector('.cookie-btn--accept').addEventListener('click', () => choose('accepted'));
+  banner.querySelector('.cookie-btn--decline').addEventListener('click', () => choose('declined'));
+
+  // Optional footer link: <a href="#" data-cookie-settings>Cookie Settings</a>
+  document.querySelectorAll('[data-cookie-settings]').forEach(el => {
+    el.addEventListener('click', (e) => { e.preventDefault(); show(); });
+  });
+
+  // Appear after the page loader has finished
+  if (!saved) setTimeout(show, 3600);
 }
